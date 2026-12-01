@@ -22,19 +22,19 @@ class POI():
     def get_coordinates(self):
         return (self.latitude, self.longitude, self.altitude)
     
-    def start_tracking(self, gimbal, uav=None, gnss_source=None, forward_heading=True):
+    def start_tracking(self, gimbal, uav=None, gnss_source=None, forward_heading=True, max_az_offset=0):
         logger.info(f"Starting tracking of POI: {self.name}")
         self._stop_tracking_event.clear()
         self.is_tracking = True
         if uav is not None:
             logger.info(f"Tracking POI {self.name} using UAV telemetry")
-            self.tracking_thread = threading.Thread(target=self._track_poi_using_uav, args=(uav, gimbal, forward_heading), daemon=True)
+            self.tracking_thread = threading.Thread(target=self._track_poi_using_uav, args=(uav, gimbal, forward_heading, max_az_offset), daemon=True)
         elif gnss_source is not None:
             logger.info(f"Tracking POI {self.name} using GNSS source telemetry")
             self.tracking_thread = threading.Thread(target=self._track_poi_using_gnss_source, args=(gnss_source, gimbal, forward_heading), daemon=True)
         self.tracking_thread.start()
 
-    def _track_poi_using_uav(self, uav, gimbal, forward_heading):
+    def _track_poi_using_uav(self, uav, gimbal, forward_heading, max_az_offset=0):
         while not self._stop_tracking_event.is_set():
             uav_attitude = uav.telemetry_state.get_attitude()
             uav_lat = uav_attitude.get('latitude')
@@ -69,8 +69,20 @@ class POI():
                 if forward_heading:
                     az_rel = 0.0
                 else:
-                    # TODO
-                    az_rel = 0.0
+                    #compute the angle to the poi and wrap it in the -180° ->180° range
+                    az_rel = (az -uav_yaw +180 )%360 -180
+                    
+                    #correct eventual typos on the safety limit
+                    if max_az_offset<0:
+                        max_az_offset = 0 
+                    elif max_az_offset > 30:
+                        max_az_offset = 30
+                        
+                    #keep the gimbal always within a certain angle range
+                    if az_rel > max_az_offset:
+                        az_rel = max_az_offset
+                    elif az_rel < -max_az_offset:
+                        az_rel = -max_az_offset
 
                 # convert line of sight and image rotation into motor angles (yaw -> roll -> pitch)
                 gimbal_yaw, gimbal_pitch, gimbal_roll = self.los_to_gimbal_angles(az_rel, el, self.roll_deg)
