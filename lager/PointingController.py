@@ -354,7 +354,19 @@ class PointingController:
             self.logger.info(f"POI max distance: {max_distance} meters")
         else:
             self.logger.warning("POI configuration is missing 'max_distance' field.")
-            max_distance = None
+            max_distance = 1000
+        if 'max_az_offset' in self.config['poi']:
+            max_az_offset = self.config['poi']['max_az_offset']
+            self.logger.info(f"POI max azimuth offset: {max_az_offset}°")
+        else:
+            self.logger.warning("POI configuration is missing 'max_az_offset' field.")
+            max_az_offset = 0
+        if 'forward_heading' in self.config['poi']:
+            forward_heading = self.config['poi']['forward_heading']
+            self.logger.info(f"POI forward heading: {forward_heading}")
+        else:
+            self.logger.warning("POI configuration is missing 'forward_heading' field.")
+            forward_heading = True
         if 'roll_deg' in self.config['poi']:
             try:
                 roll_deg = float(self.config['poi']['roll_deg'])
@@ -366,5 +378,5 @@ class PointingController:
             self.logger.info("POI configuration is missing 'roll_deg' field; defaulting to 0°")
             roll_deg = 0.
 
-        poi = POI.POI(name, latitude, longitude, altitude, max_distance, roll_deg)
+        poi = POI.POI(name, latitude, longitude, altitude, max_distance, roll_deg, max_az_offset, forward_heading)
         return poi

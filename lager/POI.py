@@ -6,13 +6,22 @@ import pymap3d as pm
 logger = logging.getLogger(__name__)
 
 class POI():
-    def __init__(self, name, latitude, longitude, altitude, max_distance, roll_deg=0):
+    def __init__(self, name, latitude, longitude, altitude, max_distance, roll_deg=0, max_az_offset=0, forward_heading=True):
         self.name = name
         self.latitude = latitude
         self.longitude = longitude
         self.altitude = altitude
         self.max_distance = max_distance
         self.roll_deg = roll_deg
+        self.max_az_offset = max_az_offset
+        #correct eventual typos on the safety limit
+        if self.max_az_offset<0:
+            logger.warning(f"POI {self.name}: max_az_offset {max_az_offset}° is negative; using 0°")
+            self.max_az_offset = 0
+        elif self.max_az_offset > 30:
+            logger.warning(f"POI {self.name}: max_az_offset {max_az_offset}° is above 30°; using 30°")
+            self.max_az_offset = 30
+        self.forward_heading = forward_heading
         self.current_distance = None
         self.is_tracking = False
         self.tracking_thread = None
@@ -22,19 +31,20 @@ class POI():
     def get_coordinates(self):
         return (self.latitude, self.longitude, self.altitude)
     
-    def start_tracking(self, gimbal, uav=None, gnss_source=None, forward_heading=True, max_az_offset=0):
+    def start_tracking(self, gimbal, uav=None, gnss_source=None):
         logger.info(f"Starting tracking of POI: {self.name}")
         self._stop_tracking_event.clear()
         self.is_tracking = True
-        if uav is not None:
-            logger.info(f"Tracking POI {self.name} using UAV telemetry")
-            self.tracking_thread = threading.Thread(target=self._track_poi_using_uav, args=(uav, gimbal, forward_heading, max_az_offset), daemon=True)
-        elif gnss_source is not None:
+        if gnss_source is not None:
+            # position from the gnss source, yaw (if needed) from the uav
             logger.info(f"Tracking POI {self.name} using GNSS source telemetry")
-            self.tracking_thread = threading.Thread(target=self._track_poi_using_gnss_source, args=(gnss_source, gimbal, forward_heading), daemon=True)
+            self.tracking_thread = threading.Thread(target=self._track_poi_using_gnss_source, args=(gnss_source, gimbal, uav), daemon=True)
+        elif uav is not None:
+            logger.info(f"Tracking POI {self.name} using UAV telemetry")
+            self.tracking_thread = threading.Thread(target=self._track_poi_using_uav, args=(uav, gimbal), daemon=True)
         self.tracking_thread.start()
 
-    def _track_poi_using_uav(self, uav, gimbal, forward_heading, max_az_offset=0):
+    def _track_poi_using_uav(self, uav, gimbal):
         while not self._stop_tracking_event.is_set():
             uav_attitude = uav.telemetry_state.get_attitude()
             uav_lat = uav_attitude.get('latitude')
@@ -66,23 +76,17 @@ class POI():
                                               deg=True)
 
                 # azimuth of the POI relative to the gimbal yaw reference
-                if forward_heading:
+                if self.forward_heading:
                     az_rel = 0.0
                 else:
                     #compute the angle to the poi and wrap it in the -180° ->180° range
                     az_rel = (az -uav_yaw +180 )%360 -180
-                    
-                    #correct eventual typos on the safety limit
-                    if max_az_offset<0:
-                        max_az_offset = 0 
-                    elif max_az_offset > 30:
-                        max_az_offset = 30
-                        
+
                     #keep the gimbal always within a certain angle range
-                    if az_rel > max_az_offset:
-                        az_rel = max_az_offset
-                    elif az_rel < -max_az_offset:
-                        az_rel = -max_az_offset
+                    if az_rel > self.max_az_offset:
+                        az_rel = self.max_az_offset
+                    elif az_rel < -self.max_az_offset:
+                        az_rel = -self.max_az_offset
 
                 # convert line of sight and image rotation into motor angles (yaw -> roll -> pitch)
                 gimbal_yaw, gimbal_pitch, gimbal_roll = self.los_to_gimbal_angles(az_rel, el, self.roll_deg)
@@ -92,7 +96,7 @@ class POI():
 
                 self._stop_tracking_event.wait(timeout=0.1)  # update at ~10 Hz
 
-    def _track_poi_using_gnss_source(self, gnss_source, gimbal, forward_heading):
+    def _track_poi_using_gnss_source(self, gnss_source, gimbal, uav=None):
         while not self._stop_tracking_event.is_set():
             lat = gnss_source.get('latitude')
             lon = gnss_source.get('longitude')
@@ -119,11 +123,18 @@ class POI():
                                               deg=True)
 
                 # azimuth of the POI relative to the gimbal yaw reference
-                if forward_heading:
+                uav_yaw = uav.telemetry_state.get_attitude().get('yaw') if uav is not None else None
+                if self.forward_heading or uav_yaw is None:
                     az_rel = 0.0
                 else:
-                    # TODO
-                    az_rel = 0.0
+                    #compute the angle to the poi and wrap it in the -180° ->180° range
+                    az_rel = (az -uav_yaw +180 )%360 -180
+
+                    #keep the gimbal always within a certain angle range
+                    if az_rel > self.max_az_offset:
+                        az_rel = self.max_az_offset
+                    elif az_rel < -self.max_az_offset:
+                        az_rel = -self.max_az_offset
 
                 # convert line of sight and image rotation into motor angles (yaw -> roll -> pitch)
                 gimbal_yaw, gimbal_pitch, gimbal_roll = self.los_to_gimbal_angles(az_rel, el, self.roll_deg)
