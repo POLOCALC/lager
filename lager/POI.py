@@ -94,7 +94,7 @@ class POI():
                 # set the gimbal orientation to point at the POI
                 gimbal.goto(yaw=gimbal_yaw, pitch=gimbal_pitch, roll=gimbal_roll, wait=False)
 
-                self._stop_tracking_event.wait(timeout=0.1)  # update at ~10 Hz
+                self._stop_tracking_event.wait(timeout=0.083)  # update at ~12 Hz
 
     def _track_poi_using_gnss_source(self, gnss_source, gimbal, uav=None):
         while not self._stop_tracking_event.is_set():
