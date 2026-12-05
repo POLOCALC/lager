@@ -14,10 +14,14 @@ BATTERY_SUMMARY = {"bat_percentage":   "bat1_percentage",
 
 class DataLoader:
     """Offline decoding of uav_telemetry.bin (the raw psdk_telemetry stream)."""
-    def __init__(self, data_folder):
+    def __init__(self, data_folder, filename=None):
         self.data_folder = data_folder
+        # telemetry file name (relative to data_folder) or absolute path; defaults to params.TELEMETRY_FILENAME
+        self.filename = filename if filename is not None else params.TELEMETRY_FILENAME
 
-    def load_records(self, filename=params.TELEMETRY_FILENAME):
+    def load_records(self, filename=None):
+        if filename is None:
+            filename = self.filename
         path = os.path.join(self.data_folder, filename)
         try:
             with open(path, "rb") as f:

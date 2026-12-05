@@ -5,11 +5,15 @@ from pandas import DataFrame
 import lager.Gimbals.Gremsy_T7.parameters as params
 
 class DataLoader:
-    def __init__(self, data_folder):
+    def __init__(self, data_folder, filename=None):
         self.data_folder = data_folder
+        # telemetry file name (relative to data_folder) or absolute path; defaults to params.TELEMETRY_FILENAME
+        self.filename = filename if filename is not None else params.TELEMETRY_FILENAME
 
 
-    def load_raw_data(self, filename=params.TELEMETRY_FILENAME):
+    def load_raw_data(self, filename=None):
+        if filename is None:
+            filename = self.filename
         path_to_file = os.path.join(self.data_folder, filename)
 
         try:

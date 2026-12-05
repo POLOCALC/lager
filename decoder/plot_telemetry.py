@@ -2,9 +2,12 @@
 plot_telemetry.py - save one PNG per UAV and gimbal telemetry entry.
 
 Usage:
-  python3 plot_telemetry.py [--data-folder <folder>] [--dpi 120]
+  python3 plot_telemetry.py [--data-folder <folder>] [--uav-file <file>] [--gimbal-file <file>]
+                            [--config-file <file>] [--decoded-file <file>] [--force-decode]
+                            [--plot-folder <folder>] [--dpi 120]
 
-Plots are written to <data-folder>/pointing_controller_plots/. Nothing is displayed.
+Plots are written to <data-folder>/pointing_controller_plots/ unless --plot-folder is given. Nothing is displayed.
+File names are relative to --data-folder; absolute paths are used as they are.
 """
 import argparse
 import os
@@ -17,10 +20,23 @@ import pandas as pd
 from lager.DataLoader import DataLoader
 import lager.parameters as params
 
-parser = argparse.ArgumentParser(description="Save UAV and gimbal telemetry plots as PNG files")
+parser = argparse.ArgumentParser(description="Save UAV and gimbal telemetry plots as PNG files",
+                                 epilog="File names are relative to --data-folder; absolute paths are used as they are.")
 parser.add_argument("--data-folder",
                     default=os.path.join(params.DATA_PATH, params.CURRENT_DATA_FOLDER),
                     help="Folder containing the telemetry data")
+parser.add_argument("--uav-file", default=None,
+                    help="UAV telemetry file (default: the UAV's standard file name, e.g. uav_telemetry.bin)")
+parser.add_argument("--gimbal-file", default=None,
+                    help="Gimbal telemetry file (default: the gimbal's standard file name, e.g. gimbal_telemetry.bin)")
+parser.add_argument("--config-file", default=None,
+                    help="YAML configuration file (default: the first .yaml/.yml file in the data folder)")
+parser.add_argument("--decoded-file", default=None,
+                    help=f"Decoded data file to load if it exists (default: {params.DECODED_DATA_FILENAME})")
+parser.add_argument("--force-decode", default=False, action="store_true",
+                    help="Decode the raw telemetry files even if a decoded data file exists")
+parser.add_argument("--plot-folder", default=None,
+                    help="Folder for the PNG files (default: <data-folder>/pointing_controller_plots)")
 parser.add_argument("--dpi", type=int, default=120, help="Resolution of the saved PNG files")
 
 
@@ -314,11 +330,16 @@ def main():
     args = parser.parse_args()
     data_folder = args.data_folder
 
-    data = DataLoader(data_folder).get_data()
+    loader = DataLoader(data_folder,
+                        uav_file=args.uav_file,
+                        gimbal_file=args.gimbal_file,
+                        config_file=args.config_file,
+                        decoded_file=args.decoded_file)
+    data = loader.get_data(force_decode=args.force_decode)
     uav_data = data.get("uav") if data else None
     gimbal_data = data.get("gimbal") if data else None
 
-    plot_folder = os.path.join(data_folder, "pointing_controller_plots")
+    plot_folder = os.path.join(data_folder, args.plot_folder or "pointing_controller_plots")
     os.makedirs(plot_folder, exist_ok=True)
 
     # common time origin, so UAV and gimbal plots share the same time axis
